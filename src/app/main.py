@@ -13,7 +13,7 @@ from app.agent.support_agent import SupportAgent
 from app.config import settings
 from app.agent.prompts import FALLBACK_MESSAGE
 from app.llm.factory import create_llm
-from app.rag.embeddings import HFEmbedder
+from app.rag.embeddings import GeminiEmbedder
 from app.rag.retriever import Retriever
 from app.reliability.execution import strip_control_characters
 from app.rag.store import VectorStore
@@ -62,10 +62,15 @@ request_metrics = RequestMetrics()
 
 @lru_cache(maxsize=1)
 def build_agent() -> SupportAgent:
-    store = VectorStore(INDEX_PATH)
+    embedder = GeminiEmbedder()
+    store = VectorStore(
+        INDEX_PATH,
+        embedding_model=settings.embedding_model,
+        dimension=settings.embedding_dimension,
+    )
     return SupportAgent(
         create_llm(),
-        Retriever(store, HFEmbedder(), config=settings),
+        Retriever(store, embedder, config=settings),
         tool_registry=ToolRegistry(),
     )
 

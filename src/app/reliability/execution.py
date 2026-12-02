@@ -51,7 +51,7 @@ def is_transient_error(error: Exception) -> bool:
     status = getattr(error, "status_code", None)
     if status is None and getattr(error, "response", None) is not None:
         status = getattr(error.response, "status_code", None)
-    return isinstance(status, int) and 500 <= status <= 599
+    return isinstance(status, int) and (status == 429 or 500 <= status <= 599)
 
 
 def call_with_timeout(operation: Callable[[], T], timeout: float) -> T:
