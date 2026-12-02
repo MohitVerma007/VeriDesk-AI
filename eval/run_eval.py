@@ -21,7 +21,7 @@ from app.llm.base import LLMResult, ModelToolCall
 from app.llm.factory import create_llm
 from app.llm.fake import FakeLLM
 from app.rag.chunker import split_documents
-from app.rag.embeddings import FakeEmbedder, HFEmbedder
+from app.rag.embeddings import FakeEmbedder, GeminiEmbedder
 from app.rag.loader import load_documents
 from app.rag.retriever import Retriever
 from app.rag.store import VectorStore
@@ -40,7 +40,7 @@ def make_retriever(fake: bool, index_path: Path) -> Retriever:
         max_words=settings.chunk_word_limit,
         overlap_words=settings.chunk_overlap_words,
     )
-    embedder = FakeEmbedder() if fake else HFEmbedder()
+    embedder = FakeEmbedder() if fake else GeminiEmbedder()
     store = VectorStore(index_path)
     store.rebuild(chunks, embedder.embed_documents([chunk.content for chunk in chunks]))
     return Retriever(store, embedder, config=settings)
@@ -230,7 +230,7 @@ def run(fake: bool) -> dict[str, Any]:
         now = datetime.now(timezone.utc)
         result = {
             "timestamp": now.isoformat(),
-            "mode": "fake" if fake else "local_models",
+            "mode": "fake" if fake else "real_providers",
             "models": {
                 "configured_llm": settings.llm_model,
                 "configured_embedding": settings.embedding_model,

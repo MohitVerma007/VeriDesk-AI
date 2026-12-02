@@ -40,6 +40,17 @@ def test_missing_cloudflare_keys_name_required_variables() -> None:
         )
 
 
+def test_allowed_origins_come_only_from_environment(monkeypatch) -> None:
+    from app.config import Settings
+
+    monkeypatch.setenv("ALLOWED_ORIGINS", "https://one.example, https://two.example")
+    assert Settings.from_environment().allowed_origins == [
+        "https://one.example", "https://two.example"
+    ]
+    monkeypatch.setenv("ALLOWED_ORIGINS", "")
+    assert Settings.from_environment().allowed_origins == []
+
+
 def test_cloudflare_factory_uses_account_scoped_openai_url(monkeypatch) -> None:
     calls = {}
 
@@ -61,7 +72,7 @@ def test_cloudflare_factory_uses_account_scoped_openai_url(monkeypatch) -> None:
         "https://api.cloudflare.com/client/v4/accounts/account-id/ai/v1"
     )
     assert calls["api_key"] == "token-value"
-    assert calls["model"] == "@cf/meta/llama-3.2-3b-instruct"
+    assert calls["model"] == "@cf/google/gemma-4-26b-a4b-it"
     assert calls["temperature"] == 0
     assert calls["max_retries"] == 0
 
@@ -97,7 +108,7 @@ def test_cloudflare_tool_followup_payload_uses_accepted_wire_shape() -> None:
 
     model_type = cloudflare_chat_model_class(ChatOpenAI)
     model = model_type(
-        model="@cf/meta/llama-3.2-3b-instruct",
+        model="@cf/google/gemma-4-26b-a4b-it",
         api_key="offline-test-key",
         base_url="https://example.invalid/ai/v1",
     )

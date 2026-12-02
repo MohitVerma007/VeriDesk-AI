@@ -56,8 +56,7 @@ def numbers_are_grounded(answer: str, grounding_text: str) -> bool:
 
 
 def _llm_error_details(error: Exception) -> tuple[int | None, str]:
-    response = getattr(error, "response", None)
-    status = getattr(error, "status_code", None) or getattr(response, "status_code", None)
+    status = _error_status(error)
     body = getattr(error, "body", None)
     provider_error = None
     if isinstance(body, dict):
@@ -85,6 +84,26 @@ def _llm_error_details(error: Exception) -> tuple[int | None, str]:
         message,
     )
     return status, message[:1000]
+
+
+def _error_status(error: BaseException) -> int | None:
+    current: BaseException | None = error
+    visited: set[int] = set()
+    while current is not None and id(current) not in visited:
+        visited.add(id(current))
+        status = getattr(current, "status_code", None)
+        if status is None:
+            status = getattr(getattr(current, "response", None), "status_code", None)
+        if isinstance(status, int):
+            return status
+        current = current.__cause__ or current.__context__
+    match = re.search(
+        r"(?i)(?:HTTP\s+|status(?:_code)?\s*[:=]?\s*|\b)(401\s+Unauthorized|403\s+Forbidden|401|403)\b",
+        str(error),
+    )
+    if match is None:
+        return None
+    return int(re.match(r"\d+", match.group(1)).group(0))
 
 
 class SupportAgent:
@@ -117,7 +136,12 @@ class SupportAgent:
             logger.error("Support request degraded (%s)", type(exc).__name__)
             response = self._fallback([])
             if trace is not None:
-                trace.add("agent_error", failed=True, error_type=type(exc).__name__)
+                trace.add(
+                    "agent_error",
+                    failed=True,
+                    error_type=type(exc).__name__,
+                    http_status=_error_status(exc),
+                )
         if trace is not None:
             self._complete_trace(trace, response, clean_message)
         return response

@@ -1,6 +1,6 @@
-# Compatibility name retained for callers that import the former adapter.
-# It uses the active Cloudflare adapter; no Ollama client is constructed.
-from app.llm.cloudflare import CloudflareLLM as OllamaLLM
+"""Legacy Ollama adapter reference; active provider is app.llm.cloudflare."""
+
+# The former OllamaLLM runtime alias was removed; active code imports CloudflareLLM.
 
 
 # OLD OLLAMA IMPLEMENTATION

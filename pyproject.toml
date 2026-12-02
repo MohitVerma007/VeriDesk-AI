@@ -15,14 +15,16 @@ dependencies = [
   "langchain-core>=0.2",
   "langchain-google-genai>=4.0.0",
   "langchain-openai>=1.0.0",
-  "langchain-ollama>=0.1",
-  "langchain-huggingface>=0.0.3",
-  "sentence-transformers>=2.6",
   "numpy>=1.26",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "httpx>=0.27"]
+legacy-providers = [
+  "langchain-ollama>=0.1",
+  "langchain-huggingface>=0.0.3",
+  "sentence-transformers>=2.6",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]

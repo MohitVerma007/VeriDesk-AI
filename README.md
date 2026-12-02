@@ -1,114 +1,90 @@
-# AI Support Agent Demo (Codex setup)
+# AI Support Agent Demo
 
-Tested, evaluated, observable customer-support agent: RAG + tools + Recall@K + fallback/handoff + tracing.
+A tested customer-support agent for a fictional store. It answers policy questions from a Markdown knowledge base, looks up order details with validated tools, refuses unsupported questions, and records request traces and quality evaluations.
 
-## Codex ke saath kaise chalana hai
-1. Codex CLI install karo aur is folder ke root mein chalao:
-   ```
-   npm i -g @openai/codex
-   cd ai-agent-demo
-   codex
-   ```
-   Codex `AGENTS.md` ko khud padhta hai.
-2. Approval mode aisa rakho ki code changes chalne se pehle tumhe dikhein/poochhe.
-3. Ek time par ek task. Har task ke liye ye line paste karo:
+## Architecture
 
-| Task | Prompt |
-|---|---|
-| 1 | `Read AGENTS.md and tasks/task-01-basic-agent.md. Do only Phase A, then stop for my approval.` |
-| 1 (after OK) | `Approved. Do Phase B of tasks/task-01-basic-agent.md.` |
-| 2 | `Read AGENTS.md and tasks/task-02-rag.md. Do only that task.` |
-| 3 | `Read AGENTS.md and tasks/task-03-tools.md. Do only that task.` |
-| 4 | `Read AGENTS.md and tasks/task-04-evaluation.md. Do only that task.` |
-| 5 | `Read AGENTS.md and tasks/task-05-reliability.md. Do only that task.` |
-| 6 | `Read AGENTS.md and tasks/task-06-monitoring.md. Do only that task.` |
-| 7 | `Read AGENTS.md and tasks/task-07-frontend.md. Do only that task.` |
-| 8 | `Read AGENTS.md and tasks/task-08-review-deploy.md. Do Phase A only, then stop.` |
-| 8 (after OK) | `Approved fixes: <list>. Do Phase B of tasks/task-08-review-deploy.md.` |
-
-## Time plan (7 hours)
-- 0:00-0:30 AGENTS.md check + Task 1 Phase A
-- 0:30-2:00 Task 1 (B), 2, 3
-- 2:00-3:00 Task 7 (UI, max 60 min) — ya isse last mein karo agar time kam ho
-- 3:00-4:00 Task 4 (evaluation)
-- 4:00-5:30 Task 5 + 6
-- 5:30-7:00 Task 8 (review, tests, deploy)
-
-## Har task ke baad
-- `pytest` khud chalao aur output dekho.
-- Report padho, "Known gaps" par dhyan do.
-- Tests pass hone par hi agla task.
-- Task 4 mein golden dataset aur KB agent ko edit nahi karne dena, taaki Recall@K honest rahe.
-
-## Setup
+```mermaid
+flowchart LR
+  U[React frontend] --> API[FastAPI /chat]
+  API --> RAG[Retriever + local NumPy index]
+  RAG --> GEM[Gemini gemini-embedding-001]
+  API --> CF[Cloudflare Workers AI]
+  API --> TOOLS[Validated order and ticket tools]
+  API --> TRACE[Redacted JSONL traces + metrics]
+  KB[Markdown knowledge base] --> INGEST[Ingestion]
+  INGEST --> GEM
+  INGEST --> IDX[(Vector index)]
+  IDX --> RAG
 ```
+
+## Run locally
+
+Use Python 3.11+ and Node 20+.
+
+```powershell
 python -m venv .venv
-# Windows PowerShell: .venv\Scripts\Activate.ps1
-# macOS/Linux: source .venv/bin/activate
+.\.venv\Scripts\Activate.ps1
 pip install -e ".[dev]"
+Copy-Item .env.example .env
 ```
-Prerequisites: Python 3.11+, a Gemini API key, and Cloudflare Workers AI account credentials.
-Copy `.env.example` to `.env` and set `GEMINI_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`, and
-`CLOUDFLARE_API_TOKEN`. The sample file intentionally leaves credential values blank. Start the API:
-```sh
-uvicorn app.main:app --reload --app-dir src
-```
-Run tests with:
-```sh
-pytest
-```
-Build the local knowledge-base index with:
-```sh
+
+Set `GEMINI_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`, and `CLOUDFLARE_API_TOKEN` in `.env`. Set `ALLOWED_ORIGINS` to a comma-separated list of exact browser origins. Do not use `*`. The default chat limit is 30 requests per IP per 60 seconds; configure it with `CHAT_RATE_LIMIT_REQUESTS` and `CHAT_RATE_LIMIT_WINDOW_SECONDS`. Keep `TRUST_CLOUDFLARE_CLIENT_IP=false` except when the service is behind a trusted Cloudflare edge that overwrites `CF-Connecting-IP`.
+
+Build the index, then start the API and frontend:
+
+```powershell
 python -m app.rag.ingest
+uvicorn app.main:app --reload --app-dir src
+cd frontend
+npm ci
+npm run dev
 ```
-Build the vector index with Gemini embeddings after configuring the API key. The first run after
-switching embedding providers must re-create the index because MiniLM vectors cannot be mixed with
-Gemini vectors. To manually check retrieval and citations, start the API and ask:
-`How many days to return an item?` The response should cite `returns_policy.md`.
-Run the quality evaluation with the configured providers, or use the offline fake mode:
-```sh
+
+The index is built with Gemini embeddings. Rebuild it after changing the embedding model. The default LLM is Cloudflare `@cf/google/gemma-4-26b-a4b-it`, which Cloudflare documents as supporting function calling. `LLM_MODEL` can override it.
+
+Run tests and evaluations:
+
+```powershell
+pytest
 python eval/run_eval.py
 python eval/run_eval.py --fake
 ```
-Both write a timestamped JSON report and refresh `eval/results/latest.md`. The real-model
-evaluation uses the configured Gemini and Cloudflare credentials; `--fake` remains offline.
+
+The real evaluation sends user questions and retrieved context to the configured providers. `--fake` uses deterministic local fakes.
+
+## Evaluation
+
+The committed baseline predates the provider migration and used Ollama/HuggingFace. Retrieval is embedding-dependent, so its values are not directly comparable with the Gemini run.
+
+| Run | Providers | Recall@3 | Recall@5 | Recall@10 | Behavior pass rate |
+|---|---|---:|---:|---:|---:|
+| Prior baseline (2026-12-02) | Ollama + HuggingFace | 0.893 | 0.964 | 1.000 | 96.0% (24/25) |
+| Task 08 current run (2026-12-02) | Gemini + Cloudflare Gemma 4 | 0.929 | 1.000 | 1.000 | 96.0% (24/25) |
+
+The real-provider evaluation's remaining behavior failure was `q09` (paraphrase). At @3, retrieval missed one of two multi-document queries; Recall@5 and @10 were 1.000. The golden dataset and KB were not changed.
 
 ## Failure modes
-LLM, embedding, and tool calls use configured timeouts and retry transient failures up to
-`MAX_RETRIES` attempts within a per-request budget. When a dependency remains unavailable, the
-agent logs the failure and returns the standard safe fallback with human handoff. It also falls
-back when retrieval finds no relevant evidence or a generated day count or rupee amount is absent
-from the retrieved context and tool results. A fallback offers to open a support ticket; the
-agent creates one only after the customer explicitly agrees. Chat input is limited by
-`MAX_MESSAGE_LENGTH`, history is limited by `MAX_HISTORY_MESSAGES` (oldest entries are removed),
-and control characters are stripped.
 
-## View a request trace
-`POST /chat` returns a `trace_id`. To inspect a failed request, fetch
-`GET /traces/<trace_id>` or run `python -m app.observability.show_trace <trace_id>` from the
-project root. The CLI marks failed retrieval, LLM, grounding, and tool steps. Traces are redacted
-JSONL files under `data/traces/`. `GET /metrics` reports process-local request count, average
-latency, fallback rate, and tool error rate.
+Provider calls use configured timeouts and bounded transient retries. Missing credentials produce a clear configuration error; provider authentication failures produce a sanitized message. If dependencies fail, retrieval has no relevant evidence, or a numeric policy claim lacks evidence, the agent returns the safe fallback and offers human handoff. The agent never creates a support ticket without explicit user agreement. Chat input and history are bounded, and control characters are stripped.
 
-## Frontend demo
-Start the API from the project root with `uvicorn app.main:app --reload --app-dir src`. In a
-second terminal, run `cd frontend`, `npm install`, and `npm run dev`, then open
-`http://localhost:5173`. Set `VITE_API_URL` in `frontend/.env.local` if the API runs somewhere
-other than `http://localhost:8000`. Development CORS allows only `http://localhost:5173`.
+`POST /chat` is rate-limited per client IP. The in-memory limiter applies within one process; use a shared gateway/rate limiter before running multiple replicas. `/traces/{id}` and `/metrics` are public and have no authentication. Anyone who can reach the API can read traces and metrics, so use this configuration only on a trusted/private deployment or protect it with an external gateway. The frontend trace panel can fetch traces directly.
 
-Manual demo checklist:
-1. Ask “How many days to return an item?” and confirm the answer shows a `returns_policy.md` source chip.
-2. Ask “Where is order ORD-1002?” and confirm a successful tool badge appears.
-3. Ask “What is the weather in Delhi?” and confirm the fallback badge and human handoff notice appear.
-4. Expand **Trace** on any assistant response and confirm its ordered request steps load.
+## Data privacy
 
-LLM: Cloudflare Workers AI OpenAI-compatible Chat Completions using
-`@cf/meta/llama-3.2-3b-instruct` at the account-scoped `/ai/v1` endpoint. Embeddings: Gemini
-`gemini-embedding-001`, with 3072-dimensional normalized vectors.
-Dummy KB facts (30-day return, Rs. 49 shipping, 12-month warranty) demo ke hisaab se badal sakte ho.
-Badlo to `eval/golden_dataset.json` ke `expected_answer` bhi update karo.
+Chat messages, conversation history, retrieved knowledge-base text, and tool results can be sent to third-party providers: Google Gemini for query/document embeddings and Cloudflare Workers AI for response generation. Provider processing, retention, and data-use terms depend on account tier and current provider terms. Do not submit passwords, OTPs, payment card details, or other sensitive personal information. Traces are stored locally as redacted JSONL, but redaction is not complete; restrict access and apply an operational retention policy.
 
-## Mock support tools
-Tool tests use local mock orders `ORD-1001` through `ORD-1004`. Try asking for an order status,
-return eligibility, or a support ticket in `/chat`. Order lookups require an order ID supplied by
-the user; support tickets are stored locally in `data/support_tickets.json`.
+## Traces and administration
+
+An API response includes a `trace_id`. Retrieve it directly:
+
+```sh
+curl http://localhost:8000/traces/<trace_id>
+curl http://localhost:8000/metrics
+```
+
+When running locally, `python -m app.observability.show_trace <trace_id>` reads a trace file directly. `/health` reports process health; container startup creates the vector index if it is missing.
+
+## Deployment
+
+See [DEPLOY.md](DEPLOY.md) for Render configuration, environment variables, startup ingestion, health checks, and key rotation. For a demo video, running the app locally and screen-recording it is a valid alternative to cloud deployment.

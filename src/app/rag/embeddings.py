@@ -97,10 +97,6 @@ class GeminiEmbedder:
         return result
 
 
-# Existing evaluation imports this symbol; route it through Gemini without changing eval scripts.
-HFEmbedder = GeminiEmbedder
-
-
 # OLD HUGGINGFACE EMBEDDING IMPLEMENTATION
 # Kept intentionally for rollback/reference.
 # class HFEmbedder:

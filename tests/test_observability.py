@@ -8,7 +8,7 @@ from app import main
 from app.agent.support_agent import SupportAgent
 from app.llm.base import LLMResult, ModelToolCall
 from app.llm.fake import FakeLLM
-from app.llm.ollama import OllamaLLM
+from app.llm.cloudflare import CloudflareLLM
 from app.llm.base import ChatMessage
 from app.rag.models import RetrievedChunk
 from app.tools.registry import DEFAULT_ORDERS_PATH, ToolRegistry
@@ -74,10 +74,12 @@ def test_happy_path_trace_has_ordered_steps_and_get_endpoint(monkeypatch, tmp_pa
     log_event = json.loads(next(record.getMessage() for record in caplog.records if record.name == "app.observability"))
     assert log_event["trace_id"] == trace_id
     assert {"level", "event", "duration_ms"} <= log_event.keys()
-    assert client.get("/traces/00000000000000000000000000000000").status_code == 404
+    assert client.get(
+        "/traces/00000000000000000000000000000000",
+    ).status_code == 404
 
 
-def test_ollama_usage_metadata_is_preserved() -> None:
+def test_cloudflare_usage_metadata_is_preserved() -> None:
     class FakeModel:
         def bind_tools(self, tools):
             return self
@@ -89,7 +91,7 @@ def test_ollama_usage_metadata_is_preserved() -> None:
                 response_metadata={"prompt_eval_count": 17, "eval_count": 4},
             )
 
-    result = OllamaLLM(FakeModel()).generate_with_tools(
+    result = CloudflareLLM(FakeModel()).generate_with_tools(
         [ChatMessage(role="user", content="hello")], []
     )
     assert result.prompt_eval_count == 17
@@ -135,3 +137,25 @@ def test_tool_failure_and_no_context_fallback_are_traced(monkeypatch, tmp_path) 
     assert metrics["request_count"] == before + 1
     assert metrics["fallback_rate"] > 0
     assert metrics["tool_error_rate"] > 0
+
+
+def test_metrics_are_public_without_authentication() -> None:
+    client = TestClient(main.app)
+    assert client.get("/metrics").status_code == 200
+
+
+def test_openapi_has_no_admin_auth_scheme_or_header_parameter() -> None:
+    schema = main.app.openapi()
+    assert "securitySchemes" not in schema.get("components", {})
+    for path in ("/traces/{trace_id}", "/metrics"):
+        operation = schema["paths"][path]["get"]
+        assert "security" not in operation
+
+
+def test_cors_settings_reject_wildcard() -> None:
+    import pytest
+    from pydantic import ValidationError
+    from app.config import Settings
+
+    with pytest.raises(ValidationError, match="must not contain a wildcard"):
+        Settings(allowed_origins=["*"])

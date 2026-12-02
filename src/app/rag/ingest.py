@@ -24,6 +24,8 @@ def ingest(
         max_words=settings.chunk_word_limit,
         overlap_words=settings.chunk_overlap_words,
     )
+    if not chunks:
+        raise ValueError("Knowledge base contains no Markdown chunks to index")
     model = embedder or GeminiEmbedder()
     vectors = model.embed_documents([chunk.content for chunk in chunks])
     VectorStore(index_path).rebuild(

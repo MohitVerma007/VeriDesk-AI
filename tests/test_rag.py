@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 from app.rag.chunker import split_documents
 from app.rag.embeddings import FakeEmbedder
@@ -46,6 +47,19 @@ def test_ingest_rebuild_is_idempotent(tmp_path) -> None:
     second_count = ingest(kb, index, fake)
     assert first_count == second_count
     assert index.read_text(encoding="utf-8") == first_payload
+
+
+def test_ingest_rejects_empty_kb(tmp_path) -> None:
+    class UnusedEmbedder:
+        embedding_model = "fake"
+
+        def embed_documents(self, texts):
+            raise AssertionError("empty KB must fail before embedding")
+
+    empty_kb = tmp_path / "empty-kb"
+    empty_kb.mkdir()
+    with pytest.raises(ValueError, match="no Markdown chunks"):
+        ingest(empty_kb, tmp_path / "index.json", embedder=UnusedEmbedder())
 
 
 def test_loader_reads_all_markdown_files(tmp_path) -> None:

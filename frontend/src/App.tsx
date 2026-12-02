@@ -184,7 +184,7 @@ export default function App() {
             <button type="button" onClick={() => setDraft("Where is order ORD-1002?")}>Check an order status</button>
             <button type="button" onClick={() => setDraft("What payment methods do you accept?")}>Which payments are accepted?</button>
           </div>
-          <div className="privacy-note"><span aria-hidden="true">◈</span> Your chat stays on this local demo.</div>
+          <div className="privacy-note"><span aria-hidden="true">◈</span> Chat is processed by Gemini and Cloudflare.</div>
         </aside>
 
         <section className="chat-card" aria-label="Support chat">

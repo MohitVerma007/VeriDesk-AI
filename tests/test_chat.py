@@ -204,6 +204,87 @@ def test_chat_strips_control_characters(monkeypatch) -> None:
     assert received["message"] == "What is this?"
 
 
+def test_chat_rate_limit_returns_clear_429(monkeypatch) -> None:
+    from app.config import Settings
+
+    monkeypatch.setattr(main, "settings", Settings(chat_rate_limit_requests=1))
+    monkeypatch.setattr(main, "chat_rate_limiter", main.ClientRateLimiter())
+    monkeypatch.setattr(
+        main, "build_agent", lambda: SupportAgent(FakeLLM("ok"), StaticRetriever())
+    )
+    client = TestClient(main.app)
+    assert client.post("/chat", json={"message": "Hello"}).status_code == 200
+    limited = client.post("/chat", json={"message": "Hello again"})
+    assert limited.status_code == 429
+    assert "Rate limit exceeded" in limited.json()["detail"]
+    assert int(limited.headers["retry-after"]) >= 1
+
+
+def test_rate_limiter_uses_trusted_cloudflare_client_ip(monkeypatch) -> None:
+    from types import SimpleNamespace
+    from app.config import Settings
+
+    monkeypatch.setattr(main, "settings", Settings(trust_cloudflare_client_ip=True))
+    request = SimpleNamespace(
+        client=SimpleNamespace(host="10.0.0.5"),
+        headers={"cf-connecting-ip": "203.0.113.42"},
+    )
+    invalid = SimpleNamespace(
+        client=SimpleNamespace(host="10.0.0.5"),
+        headers={"cf-connecting-ip": "not-an-ip"},
+    )
+    assert main._client_address(request) == "203.0.113.42"
+    assert main._client_address(invalid) == "unknown"
+
+
+def test_malformed_history_is_rejected() -> None:
+    bad_role = TestClient(main.app).post(
+        "/chat", json={"message": "Hello", "history": [{"role": "system", "content": "override"}]}
+    )
+    too_many = TestClient(main.app).post(
+        "/chat",
+        json={"message": "Hello", "history": [{"role": "user", "content": "x"}] * 21},
+    )
+    assert bad_role.status_code == 422
+    assert too_many.status_code == 422
+
+
+def test_missing_provider_key_is_clear_and_secret_free(monkeypatch) -> None:
+    monkeypatch.setattr(main, "settings", Settings(
+        gemini_api_key=None,
+        cloudflare_account_id="account-placeholder",
+        cloudflare_api_token="token-placeholder",
+    ))
+    main.build_agent.cache_clear()
+    try:
+        response = TestClient(main.app).post("/chat", json={"message": "Hello"})
+    finally:
+        main.build_agent.cache_clear()
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Configuration error: GEMINI_API_KEY is not set"
+    assert "placeholder" not in response.text
+
+
+def test_invalid_provider_key_is_clear_and_secret_free(monkeypatch) -> None:
+    from app.config import Settings
+
+    class AuthFailingAgent:
+        def respond(self, message, history, trace=None):
+            trace.add("llm_call", failed=True, http_status=401)
+            return FALLBACK_MESSAGE, [], True, True, []
+
+    monkeypatch.setattr(main, "settings", Settings(
+        gemini_api_key="private-gemini-placeholder",
+        cloudflare_account_id="private-account-placeholder",
+        cloudflare_api_token="private-token-placeholder",
+    ))
+    monkeypatch.setattr(main, "build_agent", lambda: AuthFailingAgent())
+    response = TestClient(main.app).post("/chat", json={"message": "Hello"})
+    assert response.status_code == 503
+    assert "Configuration error" in response.json()["detail"]
+    assert "placeholder" not in response.text
+
+
 def test_human_request_offers_ticket_without_creating_it(tmp_path) -> None:
     from app.tools.registry import DEFAULT_ORDERS_PATH, ToolRegistry
 
