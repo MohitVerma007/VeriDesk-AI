@@ -1,4 +1,4 @@
-"""Embedding interface with local Hugging Face and deterministic test backends."""
+"""Gemini embeddings and deterministic offline test backend."""
 
 import hashlib
 import re
@@ -27,32 +27,108 @@ def _normalized(matrix: np.ndarray) -> np.ndarray:
     return np.divide(array, norms, out=np.zeros_like(array), where=norms != 0)
 
 
-class HFEmbedder:
+class GeminiEmbedder:
+    DOCUMENT_TASK = "RETRIEVAL_DOCUMENT"
+    QUERY_TASK = "RETRIEVAL_QUERY"
+    MAX_BATCH_SIZE = 100
+
     def __init__(self, model: object | None = None, config: Settings = settings):
         self._model = model
         self._config = config
         self._model_lock = Lock()
+        self._task_models: dict[str, object] = {}
 
-    def _get_model(self):
-        if self._model is None:
+    @property
+    def embedding_model(self) -> str:
+        return self._config.embedding_model
+
+    def _get_model(self, task_type: str):
+        if self._model is not None:
+            return self._model
+        if task_type not in self._task_models:
             with self._model_lock:
-                if self._model is None:
-                    self._model = create_embedding_model(self._config)
-        return self._model
+                if task_type not in self._task_models:
+                    self._task_models[task_type] = create_embedding_model(
+                        self._config, task_type=task_type
+                    )
+        return self._task_models[task_type]
 
     def embed_documents(self, texts: Sequence[str]) -> np.ndarray:
+        values = list(texts)
+        if not values:
+            return np.empty((0, self._config.embedding_dimension), dtype=np.float32)
         budget = RequestBudget(self._config.request_budget_seconds)
-        vectors = run_with_retries(
-            lambda _timeout: self._get_model().embed_documents(list(texts)),
-            operation_name="Embedding documents",
+        vectors: list[list[float]] = []
+        for start in range(0, len(values), self.MAX_BATCH_SIZE):
+            batch = values[start : start + self.MAX_BATCH_SIZE]
+            result = run_with_retries(
+                lambda _timeout, batch=batch: self._get_model(
+                    self.DOCUMENT_TASK
+                ).embed_documents(batch),
+                operation_name="Gemini document embeddings",
+                timeout_seconds=self._config.embedding_timeout_seconds,
+                budget=budget,
+                config=self._config,
+            )
+            vectors.extend(result)
+        matrix = np.asarray(vectors, dtype=np.float32)
+        if matrix.ndim != 2 or matrix.shape[1] != self._config.embedding_dimension:
+            raise ValueError(
+                "Gemini returned an embedding with an unexpected dimension "
+                f"(expected {self._config.embedding_dimension})"
+            )
+        return _normalized(matrix)
+
+    def embed_query(self, text: str) -> np.ndarray:
+        budget = RequestBudget(self._config.request_budget_seconds)
+        vector = run_with_retries(
+            lambda _timeout: self._get_model(self.QUERY_TASK).embed_query(text),
+            operation_name="Gemini query embedding",
             timeout_seconds=self._config.embedding_timeout_seconds,
             budget=budget,
             config=self._config,
         )
-        return _normalized(np.asarray(vectors))
+        result = _normalized(np.asarray(vector))[0]
+        if result.size != self._config.embedding_dimension:
+            raise ValueError(
+                "Gemini returned an embedding with an unexpected dimension "
+                f"(expected {self._config.embedding_dimension})"
+            )
+        return result
 
-    def embed_query(self, text: str) -> np.ndarray:
-        return _normalized(np.asarray([self._get_model().embed_query(text)]))[0]
+
+# Existing evaluation imports this symbol; route it through Gemini without changing eval scripts.
+HFEmbedder = GeminiEmbedder
+
+
+# OLD HUGGINGFACE EMBEDDING IMPLEMENTATION
+# Kept intentionally for rollback/reference.
+# class HFEmbedder:
+#     def __init__(self, model: object | None = None, config: Settings = settings):
+#         self._model = model
+#         self._config = config
+#         self._model_lock = Lock()
+#
+#     def _get_model(self):
+#         if self._model is None:
+#             with self._model_lock:
+#                 if self._model is None:
+#                     self._model = create_huggingface_embedding_model(self._config)
+#         return self._model
+#
+#     def embed_documents(self, texts: Sequence[str]) -> np.ndarray:
+#         budget = RequestBudget(self._config.request_budget_seconds)
+#         vectors = run_with_retries(
+#             lambda _timeout: self._get_model().embed_documents(list(texts)),
+#             operation_name="Embedding documents",
+#             timeout_seconds=self._config.embedding_timeout_seconds,
+#             budget=budget,
+#             config=self._config,
+#         )
+#         return _normalized(np.asarray(vectors))
+#
+#     def embed_query(self, text: str) -> np.ndarray:
+#         return _normalized(np.asarray([self._get_model().embed_query(text)]))[0]
 
 
 class FakeEmbedder:
@@ -66,6 +142,7 @@ class FakeEmbedder:
 
     def __init__(self, dimensions: int = 4096):
         self.dimensions = dimensions
+        self.embedding_model = f"fake-{dimensions}"
 
     def _embed(self, text: str) -> np.ndarray:
         vector = np.zeros(self.dimensions, dtype=np.float32)

@@ -55,6 +55,38 @@ def numbers_are_grounded(answer: str, grounding_text: str) -> bool:
     return _policy_numbers(answer).issubset(_policy_numbers(grounding_text))
 
 
+def _llm_error_details(error: Exception) -> tuple[int | None, str]:
+    response = getattr(error, "response", None)
+    status = getattr(error, "status_code", None) or getattr(response, "status_code", None)
+    body = getattr(error, "body", None)
+    provider_error = None
+    if isinstance(body, dict):
+        errors = body.get("errors")
+        if isinstance(errors, list) and errors and isinstance(errors[0], dict):
+            provider_error = errors[0]
+        elif isinstance(body.get("error"), dict):
+            provider_error = body["error"]
+        elif isinstance(body.get("error"), str):
+            message = body["error"]
+            provider_error = {"message": message}
+        elif isinstance(body.get("message"), str):
+            provider_error = {"message": body["message"]}
+    message = provider_error.get("message") if provider_error else None
+    if not isinstance(message, str) or not message:
+        message = type(error).__name__
+    message = re.sub(
+        r"(?i)(bearer\s+|(?:api[_ -]?key|token)\s*[:=]\s*)[^\s,;]+",
+        r"\1[REDACTED]",
+        message,
+    )
+    message = re.sub(
+        r"(?i)\b(?:cfut_[a-z0-9_-]+|AQ\.[a-z0-9._-]+|AIza[a-z0-9_-]+|sk-[a-z0-9_-]+)\b",
+        "[REDACTED_CREDENTIAL]",
+        message,
+    )
+    return status, message[:1000]
+
+
 class SupportAgent:
     def __init__(
         self,
@@ -316,12 +348,26 @@ class SupportAgent:
                     else LLMResult(content=self._llm.generate(messages))
                 )
             except Exception as exc:
+                status, error_message = _llm_error_details(exc)
+                logger.error(
+                    json.dumps(
+                        {
+                            "event": "llm_call_failed",
+                            "http_status": status,
+                            "error_type": type(exc).__name__,
+                            "error_message": error_message,
+                        },
+                        separators=(",", ":"),
+                    )
+                )
                 if trace is not None:
                     trace.add(
                         "llm_call",
                         attempt=attempt_number,
                         failed=True,
                         error_type=type(exc).__name__,
+                        http_status=status,
+                        error_message=error_message,
                         duration_ms=(time.monotonic() - started) * 1000,
                     )
                 raise
@@ -337,7 +383,7 @@ class SupportAgent:
             return result
         return run_with_retries(
             operation,
-            operation_name="Ollama request",
+            operation_name="Cloudflare request",
             timeout_seconds=self._config.llm_timeout_seconds,
             budget=budget,
             config=self._config,

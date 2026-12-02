@@ -4,7 +4,7 @@ from pathlib import Path
 
 from app.config import settings
 from app.rag.chunker import split_documents
-from app.rag.embeddings import HFEmbedder
+from app.rag.embeddings import GeminiEmbedder
 from app.rag.loader import load_documents
 from app.rag.store import VectorStore
 
@@ -16,7 +16,7 @@ INDEX_PATH = PROJECT_ROOT / "data" / "kb_index.json"
 def ingest(
     kb_dir: str | Path = KB_DIR,
     index_path: str | Path = INDEX_PATH,
-    embedder: HFEmbedder | None = None,
+    embedder: GeminiEmbedder | None = None,
 ) -> int:
     documents = load_documents(kb_dir)
     chunks = split_documents(
@@ -24,9 +24,11 @@ def ingest(
         max_words=settings.chunk_word_limit,
         overlap_words=settings.chunk_overlap_words,
     )
-    model = embedder or HFEmbedder()
+    model = embedder or GeminiEmbedder()
     vectors = model.embed_documents([chunk.content for chunk in chunks])
-    VectorStore(index_path).rebuild(chunks, vectors)
+    VectorStore(index_path).rebuild(
+        chunks, vectors, embedding_model=model.embedding_model
+    )
     return len(chunks)
 
 

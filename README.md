@@ -40,18 +40,16 @@ Tested, evaluated, observable customer-support agent: RAG + tools + Recall@K + f
 - Tests pass hone par hi agla task.
 - Task 4 mein golden dataset aur KB agent ko edit nahi karne dena, taaki Recall@K honest rahe.
 
-## Setup (local models)
+## Setup
 ```
 python -m venv .venv
 # Windows PowerShell: .venv\Scripts\Activate.ps1
 # macOS/Linux: source .venv/bin/activate
 pip install -e ".[dev]"
 ```
-Prerequisites: Python 3.11+, Ollama installed and running locally.
-```sh
-ollama pull llama3.2:3b      # Ollama chalu hona chahiye
-```
-Copy `.env.example` to `.env` if you want to override defaults. Start the API:
+Prerequisites: Python 3.11+, a Gemini API key, and Cloudflare Workers AI account credentials.
+Copy `.env.example` to `.env` and set `GEMINI_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`, and
+`CLOUDFLARE_API_TOKEN`. The sample file intentionally leaves credential values blank. Start the API:
 ```sh
 uvicorn app.main:app --reload --app-dir src
 ```
@@ -63,16 +61,17 @@ Build the local knowledge-base index with:
 ```sh
 python -m app.rag.ingest
 ```
-The first ingest downloads `sentence-transformers/all-MiniLM-L6-v2` from Hugging Face and
-needs internet access once. Later ingests can run offline when the model is cached locally.
-To manually check retrieval and citations, start the API and ask:
+Build the vector index with Gemini embeddings after configuring the API key. The first run after
+switching embedding providers must re-create the index because MiniLM vectors cannot be mixed with
+Gemini vectors. To manually check retrieval and citations, start the API and ask:
 `How many days to return an item?` The response should cite `returns_policy.md`.
-Run the quality evaluation with local models, or use the offline fake mode:
+Run the quality evaluation with the configured providers, or use the offline fake mode:
 ```sh
 python eval/run_eval.py
 python eval/run_eval.py --fake
 ```
-Both write a timestamped JSON report and refresh `eval/results/latest.md`.
+Both write a timestamped JSON report and refresh `eval/results/latest.md`. The real-model
+evaluation uses the configured Gemini and Cloudflare credentials; `--fake` remains offline.
 
 ## Failure modes
 LLM, embedding, and tool calls use configured timeouts and retry transient failures up to
@@ -103,8 +102,9 @@ Manual demo checklist:
 3. Ask “What is the weather in Delhi?” and confirm the fallback badge and human handoff notice appear.
 4. Expand **Trace** on any assistant response and confirm its ordered request steps load.
 
-LLM: `ChatOllama(model="llama3.2:3b", temperature=0)`. Embeddings: `HuggingFaceEmbeddings("sentence-transformers/all-MiniLM-L6-v2")`.
-Pehli baar HF model download hota hai (internet chahiye), uske baad offline chalta hai.
+LLM: Cloudflare Workers AI OpenAI-compatible Chat Completions using
+`@cf/meta/llama-3.2-3b-instruct` at the account-scoped `/ai/v1` endpoint. Embeddings: Gemini
+`gemini-embedding-001`, with 3072-dimensional normalized vectors.
 Dummy KB facts (30-day return, Rs. 49 shipping, 12-month warranty) demo ke hisaab se badal sakte ho.
 Badlo to `eval/golden_dataset.json` ke `expected_answer` bhi update karo.
 
