@@ -6,6 +6,7 @@ import time
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from app.agent.support_agent import SupportAgent
@@ -20,6 +21,12 @@ from app.tools.registry import ToolRegistry
 from app.observability.tracing import RequestMetrics, Trace
 
 app = FastAPI(title="AI Support Agent Demo")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173"],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
+)
 
 
 class HistoryMessage(BaseModel):

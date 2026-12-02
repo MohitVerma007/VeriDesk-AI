@@ -91,6 +91,18 @@ project root. The CLI marks failed retrieval, LLM, grounding, and tool steps. Tr
 JSONL files under `data/traces/`. `GET /metrics` reports process-local request count, average
 latency, fallback rate, and tool error rate.
 
+## Frontend demo
+Start the API from the project root with `uvicorn app.main:app --reload --app-dir src`. In a
+second terminal, run `cd frontend`, `npm install`, and `npm run dev`, then open
+`http://localhost:5173`. Set `VITE_API_URL` in `frontend/.env.local` if the API runs somewhere
+other than `http://localhost:8000`. Development CORS allows only `http://localhost:5173`.
+
+Manual demo checklist:
+1. Ask “How many days to return an item?” and confirm the answer shows a `returns_policy.md` source chip.
+2. Ask “Where is order ORD-1002?” and confirm a successful tool badge appears.
+3. Ask “What is the weather in Delhi?” and confirm the fallback badge and human handoff notice appear.
+4. Expand **Trace** on any assistant response and confirm its ordered request steps load.
+
 LLM: `ChatOllama(model="llama3.2:3b", temperature=0)`. Embeddings: `HuggingFaceEmbeddings("sentence-transformers/all-MiniLM-L6-v2")`.
 Pehli baar HF model download hota hai (internet chahiye), uske baad offline chalta hai.
 Dummy KB facts (30-day return, Rs. 49 shipping, 12-month warranty) demo ke hisaab se badal sakte ho.
