@@ -1,0 +1,22 @@
+{
+  "ORD-1001": {
+    "status": "delivered",
+    "items": ["Everyday T-shirt"],
+    "delivered_days_ago": 10
+  },
+  "ORD-1002": {
+    "status": "shipped",
+    "items": ["Canvas backpack"],
+    "expected_delivery": "in 2 days"
+  },
+  "ORD-1003": {
+    "status": "delivered",
+    "items": ["Ceramic mug set"],
+    "delivered_days_ago": 45
+  },
+  "ORD-1004": {
+    "status": "cancelled",
+    "items": ["Desk lamp"],
+    "note": "Cancelled before shipping"
+  }
+}
